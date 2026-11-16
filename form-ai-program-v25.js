@@ -3,6 +3,7 @@
 let proposal=null;
 const safe=s=>esc(String(s??''));
 const num=(v,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=max?v:null;
+const guessType=x=>{const text=String(x?.name||'').toLowerCase();if(/\b(barbell|dumbbell|db|trx|cable|seated|bent.?over|inverted|pendlay|meadows|chest.supported|t.bar)\s+rows?\b/.test(text))return 'strength';if(/\b(yoga|pilates|mobility|stretch|flexibility|breathwork|foam rolling)\b/.test(text))return 'mobility';if(/\b(cardio|aerobic|run|running|jog|sprint|cycle|cycling|bike|swim|swimming|walk|walking|hike|treadmill|elliptical|rower|rowing machine|rowing erg|erg rowing|hiit|jump rope|zumba)\b/.test(text))return 'cardio';return 'strength'};
 const oldCoach=coach;
 coach=function(){return oldCoach()+`<div class="card"><h2>AI Program Builder · Test</h2><p class="tiny muted">Generate a proposed program from selected training data. Review and approve each exercise or the whole plan. Nothing changes until you save a new routine.</p><button class="button" onclick="formV25Open()">Build AI program</button></div>`};
 function payload(){
@@ -39,7 +40,7 @@ function v25AddLibraryExercise(routineIndex){
   const name=select.value;if(!name)return;
   if((routine.exercises||[]).some(x=>String(x.name||'').trim().toLowerCase()===name.toLowerCase()))return alert('That exercise is already in this routine.');
   const previous=v25selected();
-  routine.exercises.push({name,sets:3,reps:10,targetRir:2,suggestedWeightKg:null,amrap:false,tempo:'',supersetGroup:null,rationale:'Added from your exercise library'});
+  routine.exercises.push({name,movementType:'strength',sets:3,reps:10,targetRir:2,suggestedWeightKg:null,amrap:false,tempo:'',supersetGroup:null,rationale:'Added from your exercise library'});
   formV25Render();
   const sections=[...document.querySelectorAll('#v25result .v25-routine')];
   for(const row of previous){const target=sections[row.i];if(!target)continue;const routineCheck=target.querySelector('.v25-include-routine');if(routineCheck)routineCheck.checked=row.enabled;const exerciseChecks=[...target.querySelectorAll('.v25-include-exercise')];for(const item of row.exercises){if(exerciseChecks[item.j])exerciseChecks[item.j].checked=item.enabled}}
@@ -54,6 +55,7 @@ window.formV25Render=function(){const host=document.getElementById('v25result');
  section.append(v25field('Routine name',r.name,'text',v=>{r.name=v.trim().slice(0,90)}));
  r.exercises.forEach((x,j)=>{const line=v25el('div',undefined,'v25-exercise');line.style.cssText='border-top:1px solid #4b594e;padding:10px 0';const top=v25el('label');top.style.cssText='display:flex;align-items:center;gap:8px';const check=document.createElement('input');check.type='checkbox';check.className='v25-include-exercise';check.checked=true;check.style.width='auto';check.onchange=v25Count;top.append(check,v25el('strong','Exercise '+(j+1)));line.append(top);
  line.append(v25field('Exercise',x.name,'text',v=>x.name=v.trim().slice(0,90)));
+ const typeLabel=v25el('label','Movement type');typeLabel.style.cssText='display:block;margin:8px 0;font-size:12px';const typeSelect=document.createElement('select');for(const [value,label] of [['strength','Strength'],['cardio','Cardio'],['mobility','Mobility'],['other','Other activity']]){const option=document.createElement('option');option.value=value;option.textContent=label;typeSelect.append(option)}typeSelect.value=['strength','cardio','mobility','other'].includes(x.movementType)?x.movementType:guessType(x);x.movementType=typeSelect.value;typeSelect.addEventListener('change',()=>x.movementType=typeSelect.value);typeLabel.append(typeSelect);line.append(typeLabel);
  const grid=v25el('div');grid.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px';
  for(const [label,key,min,max] of [['Sets','sets',1,8],['Reps','reps',1,30],['Target RIR','targetRir',0,5],['Suggested kg (blank = unknown)','suggestedWeightKg',0,1500]]){grid.append(v25field(label,x[key]??'','number',v=>{if(v===''&&key==='suggestedWeightKg'){x[key]=null;return}const n=Number(v);if(Number.isFinite(n)&&n>=min&&n<=max)x[key]=key==='suggestedWeightKg'?n:Math.round(n)}))}line.append(grid);
  const toggles=v25el('div');toggles.style.cssText='display:flex;gap:14px;flex-wrap:wrap';const am=v25el('label','AMRAP ');const amCheck=document.createElement('input');amCheck.type='checkbox';amCheck.checked=!!x.amrap;amCheck.onchange=()=>x.amrap=amCheck.checked;am.append(amCheck);toggles.append(am);line.append(toggles);
@@ -61,13 +63,13 @@ window.formV25Render=function(){const host=document.getElementById('v25result');
  const addLibrary=v25el('button','+ Add from Exercise Library','button secondary');addLibrary.type='button';addLibrary.onclick=()=>v25AddLibraryExercise(i);section.append(addLibrary);host.append(section)});
  const footer=v25el('div',undefined,'card');const count=v25el('p','', 'tiny');count.id='v25selection-count';footer.append(count);const saveAll=v25el('button','Save selected routines as ONE program','button');saveAll.id='v25-save-all';saveAll.type='button';saveAll.onclick=()=>window.formV25SaveAll();footer.append(saveAll);footer.append(v25el('p','All selected routines are saved in one operation. Existing routines and completed workout history are not overwritten. Suggested weights are metadata, not automatically loaded into the workout screen.','tiny muted'));host.append(footer);v25Count()};
 function v25Count(){const groups=v25selected();const count=groups.filter(r=>r.enabled&&r.exercises.some(x=>x.enabled)).length;const el=document.getElementById('v25selection-count');if(el)el.textContent=count+' of '+groups.length+' routines selected';const button=document.getElementById('v25-save-all');if(button)button.disabled=!count}
-function v25checkExercise(x){return x&&typeof x.name==='string'&&x.name.trim().length>0&&x.name.length<=90&&Number.isInteger(x.sets)&&x.sets>=1&&x.sets<=8&&Number.isInteger(x.reps)&&x.reps>=1&&x.reps<=30&&Number.isInteger(x.targetRir)&&x.targetRir>=0&&x.targetRir<=5&&(x.suggestedWeightKg===null||(typeof x.suggestedWeightKg==='number'&&Number.isFinite(x.suggestedWeightKg)&&x.suggestedWeightKg>=0&&x.suggestedWeightKg<=1500))}
+function v25checkExercise(x){return x&&typeof x.name==='string'&&x.name.trim().length>0&&x.name.length<=90&&(!x.movementType||['strength','cardio','mobility','other'].includes(x.movementType))&&Number.isInteger(x.sets)&&x.sets>=1&&x.sets<=8&&Number.isInteger(x.reps)&&x.reps>=1&&x.reps<=30&&Number.isInteger(x.targetRir)&&x.targetRir>=0&&x.targetRir<=5&&(x.suggestedWeightKg===null||(typeof x.suggestedWeightKg==='number'&&Number.isFinite(x.suggestedWeightKg)&&x.suggestedWeightKg>=0&&x.suggestedWeightKg<=1500))}
 window.formV25SaveAll=function(){if(!proposal)return;const choices=v25selected().filter(r=>r.enabled).map(r=>({routine:proposal.routines[r.i],exercises:r.exercises.filter(x=>x.enabled).map(x=>proposal.routines[r.i].exercises[x.j])})).filter(x=>x.exercises.length);
  if(!choices.length)return alert('Select at least one routine and exercise.');
  if(choices.some(x=>!x.routine.name?.trim()||x.exercises.some(e=>!v25checkExercise(e))))return alert('Please check exercise names, sets, reps, RIR and weights before saving.');
  if(!confirm('Save '+choices.length+' selected routines as ONE new AI training program? Existing routines and history will remain unchanged.'))return;
  const planId=uid(),createdAt=new Date().toISOString();const block={id:planId,createdAt,weeks:proposal.weeks,focus:proposal.focus,progressionRule:proposal.progressionRule,summary:proposal.summary};
- const routines=choices.map((choice,index)=>({id:uid(),name:('AI '+choice.routine.name).slice(0,90),exercises:choice.exercises.map(x=>({name:x.name,sets:x.sets,reps:x.reps,style:x.amrap?'amrap':x.supersetGroup?'superset':'straight',supersetGroup:x.supersetGroup||null,rir:x.targetRir,tempo:x.tempo||'',suggestedWeightKg:x.suggestedWeightKg})),aiPlan:{...block,day:index+1,totalDays:choices.length}}));
+ const routines=choices.map((choice,index)=>({id:uid(),name:('AI '+choice.routine.name).slice(0,90),exercises:choice.exercises.map(x=>({name:x.name,activityType:x.movementType||'strength',sets:x.sets,reps:x.reps,style:x.amrap?'amrap':x.supersetGroup?'superset':'straight',supersetGroup:x.supersetGroup||null,rir:x.targetRir,tempo:x.tempo||'',suggestedWeightKg:x.suggestedWeightKg})),aiPlan:{...block,day:index+1,totalDays:choices.length}}));
  const before=db.routines.slice();db.routines.push(...routines);const button=document.getElementById('v25-save-all');if(button)button.disabled=true;
  let ok=false;try{ok=save()===true}catch(e){ok=false}
  if(!ok){db.routines=before;if(button)button.disabled=false;return alert('Could not save the program. No new routines were retained. Export a backup and check available storage.')}
@@ -75,4 +77,5 @@ window.formV25SaveAll=function(){if(!proposal)return;const choices=v25selected()
 };
 // Legacy single-routine handler intentionally replaced by the bulk save workflow.
 })();
+
 

@@ -8,23 +8,27 @@ const ACTIVITY='form-ai-mixed-draft-v357';
 const norm=s=>String(s||'').trim().toLowerCase();
 const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key)||'null')||fallback}catch{return fallback}};
 const safe=s=>esc(String(s??''));
-const cardioWords=/\b(cardio|aerobic|run|running|jog|jogging|sprint|cycle|cycling|bike|biking|row|rowing|swim|swimming|walk|walking|hike|treadmill|elliptical|cross trainer|stair|skipping|jump rope|ski erg|assault bike|spin|zumba|endurance)\b/i;
+const MOVEMENT_TYPES=['strength','cardio','mobility','other'];
+const cardioWords=/\b(cardio|aerobic|running|run|jogging|jog|sprint|cycling|cycle|biking|swimming|swim|walking|walk|hiking|hike|treadmill|elliptical|cross trainer|stair climber|skipping|jump rope|ski erg|assault bike|spin|zumba|endurance|rower|rowing machine|rowing erg|erg rowing)\b/i;
+const mobilityWords=/\b(mobility|stretch|stretching|yoga|pilates|breathwork|foam rolling|flexibility)\b/i;
+const strengthRow=/\b(barbell|dumbbell|db|trx|cable|seated|bent.?over|inverted|pendlay|meadows|chest.supported|t.bar)\s+rows?\b/i;
 function meta(){return read(META,{})}
-function isCardio(name,explicit){
- if(explicit==='cardio')return true;
- if(explicit==='strength')return false;
+function inferType(name,explicit){
+ if(strengthRow.test(String(name||'')))return 'strength';
+ if(MOVEMENT_TYPES.includes(explicit))return explicit;
  const routineExercise=(db.routines||[]).find(r=>r.id===sessionDraft?.routineId)?.exercises?.find(x=>norm(x.name)===norm(name));
- if(routineExercise?.activityType==='cardio')return true;
- if(routineExercise?.activityType==='strength')return false;
- const entry=meta()[norm(name)];
- if(entry?.type==='cardio')return true;
- if(entry?.type==='strength')return false;
- return cardioWords.test(String(name||''));
+ if(MOVEMENT_TYPES.includes(routineExercise?.activityType))return routineExercise.activityType;
+ const entry=meta()[norm(name)];if(MOVEMENT_TYPES.includes(entry?.type))return entry.type;
+ if(cardioWords.test(String(name||'')))return 'cardio';
+ if(mobilityWords.test(String(name||'')))return 'mobility';
+ return 'strength';
 }
-function setIsCardio(set){return set?.activityType==='cardio'||(set?.activityType!=='strength'&&isCardio(set?.exercise))}
+function isCardio(name,explicit){return inferType(name,explicit)==='cardio'}
+function setType(set){return inferType(set?.exercise,set?.activityType)}
+function setIsCardio(set){return setType(set)==='cardio'}
 function saveType(name,type){
  const data=meta(),key=norm(name);
- if(!key||!['cardio','strength'].includes(type))return;
+ if(!key||!MOVEMENT_TYPES.includes(type))return;
  data[key]={...(data[key]||{}),type};
  localStorage.setItem(META,JSON.stringify(data));
  let changed=false;
@@ -36,7 +40,7 @@ function addTypeControl(container,id,type){
  if(!container||container.querySelector('#'+id))return;
  const label=document.createElement('label');label.textContent='Exercise type';
  const select=document.createElement('select');select.id=id;
- for(const [value,text] of [['strength','Strength'],['cardio','Cardio']]){const option=document.createElement('option');option.value=value;option.textContent=text;select.append(option)}
+ for(const [value,text] of [['strength','Strength'],['cardio','Cardio'],['mobility','Mobility'],['other','Other activity']]){const option=document.createElement('option');option.value=value;option.textContent=text;select.append(option)}
  select.value=type||'strength';label.append(select);
  const actions=container.querySelector('.actions');
  if(actions)container.insertBefore(label,actions);else container.append(label);
@@ -48,7 +52,7 @@ if(typeof oldLibraryEdit==='function')window.formV22Edit=function(encoded){
  const result=oldLibraryEdit.apply(this,arguments);
  const name=decodeURIComponent(String(encoded||''));
  const container=document.getElementById('modalContent');
- addTypeControl(container,'v391ExerciseType',isCardio(name,meta()[norm(name)]?.type)?'cardio':'strength');
+ addTypeControl(container,'v391ExerciseType',inferType(name,meta()[norm(name)]?.type));
  return result;
 };
 const oldLibrarySave=window.formV22Save;
@@ -82,44 +86,46 @@ function decorateStrengthCards(){
  if(!sessionDraft||!document.getElementById('modal')?.open)return;
  const root=document.getElementById('modalContent');if(!root)return;
  let tagged=false;
- for(const set of sessionDraft.sets){if(isCardio(set.exercise,set.activityType)&&set.activityType!=='cardio'){set.activityType='cardio';tagged=true}}
+ for(const set of sessionDraft.sets){const type=inferType(set.exercise,set.activityType);if(set.activityType!==type){set.activityType=type;tagged=true}}
  if(tagged)persistDraft();
  const cards=[...root.querySelectorAll(':scope > .workout-card')];
  for(const card of cards){
   const heading=card.querySelector(':scope > .workout-card-heading');
   const title=heading?.querySelector('strong')?.textContent?.replace(/^\d+\.\s*/,'').trim();
   if(!title)continue;
-  const indices=sessionDraft.sets.map((s,i)=>s.exercise===title&&setIsCardio(s)?i:-1).filter(i=>i>=0);
-  if(!indices.length||card.dataset.v391Cardio==='1')continue;
-  // Supersets have a combined heading, so retain their standard controls.
+  const matching=sessionDraft.sets.map((s,i)=>({s,i})).filter(x=>x.s.exercise===title&&setType(x.s)!=='strength');
+  if(!matching.length||card.dataset.v428Activity==='1')continue;
   if(heading.textContent.includes(' + '))continue;
-  card.dataset.v391Cardio='1';
-  const labels=heading.querySelectorAll('.tiny.muted');
-  const best=window.formBestExercisePerformance?.(title,'cardio');
+  card.dataset.v428Activity='1';
+  const type=setType(matching[0].s),indices=matching.map(x=>x.i),labels=heading.querySelectorAll('.tiny.muted');
+  const titleLabel={cardio:'CARDIO',mobility:'MOBILITY',other:'OTHER ACTIVITY'}[type]||'ACTIVITY';
+  const unit=type==='cardio'?'interval':type==='mobility'?'round':'activity';
+  const best=window.formBestExercisePerformance?.(title,type);
   if(best&&!heading.querySelector('.form-best-performance')){const bestLine=document.createElement('span');bestLine.className='tiny muted form-best-performance';bestLine.textContent=best;(heading.querySelector('span')||heading).append(bestLine)}
-  if(labels[0])labels[0].textContent='CARDIO';
-  if(labels[1])labels[1].textContent=indices.length+' interval'+(indices.length===1?'':'s')+' · Log duration and distance';
+  if(labels[0])labels[0].textContent=titleLabel;
+  if(labels[1])labels[1].textContent=indices.length+' '+unit+(indices.length===1?'':'s')+' · Log '+(type==='cardio'?'duration and distance':type==='mobility'?'hold duration and effort':'duration or reps');
   card.querySelectorAll('.workout-set-head,.workout-set-grid:not(.workout-set-head),.form-set-rir').forEach(el=>el.style.display='none');
   const oldRest=[...card.children].find(el=>el.tagName==='P');if(oldRest)oldRest.style.display='none';
-  const panel=document.createElement('div');panel.className='form-cardio-logger-v391';
-  panel.style.cssText='display:grid;gap:10px;margin:12px 0';
+  const panel=document.createElement('div');panel.className='form-cardio-logger-v391';panel.style.cssText='display:grid;gap:10px;margin:12px 0';
   indices.forEach((index,n)=>{
-   const set=sessionDraft.sets[index];
-   const existingRows=card.querySelectorAll('.workout-set-grid:not(.workout-set-head)');
-   const isDone=!!existingRows[n]?.querySelector('input[type="checkbox"]')?.checked;
+   const set=sessionDraft.sets[index],existingRows=card.querySelectorAll('.workout-set-grid:not(.workout-set-head)'),isDone=!!existingRows[n]?.querySelector('input[type=\"checkbox\"]')?.checked;
    const row=document.createElement('section');row.className='item';row.style.cssText='padding:12px;border:1px solid #405447;border-radius:12px';
-   row.innerHTML=`<b>Interval ${n+1}</b><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px"><label>Duration (min)<input type="number" min="0" max="480" step="0.1" value="${set.durationMinutes??''}" oninput="formV391SetValue(${index},'durationMinutes',this.value)"></label><label>Distance (km)<input type="number" min="0" max="1000" step="0.01" value="${set.distanceKm??''}" oninput="formV391SetValue(${index},'distanceKm',this.value)"></label><label>Effort (1–10)<input type="number" min="1" max="10" step="1" value="${set.effortRating??''}" oninput="formV391SetValue(${index},'effortRating',this.value)"></label><label style="display:flex;align-items:center;gap:8px;margin-top:22px"><input type="checkbox" style="width:22px;min-height:22px" ${isDone?'checked':''} onchange="formDraftDone(${index},this.checked)"> Done</label></div>`;
-   panel.append(row);
+   const fields=[];
+   if(type==='cardio'||type==='mobility'||type==='other')fields.push(`<label>Duration (min)<input type=\"number\" min=\"0\" max=\"480\" step=\"0.1\" value=\"${set.durationMinutes??''}\" oninput=\"formV391SetValue(${index},'durationMinutes',this.value)\"></label>`);
+   if(type==='cardio'||type==='other')fields.push(`<label>Distance (km)<input type=\"number\" min=\"0\" max=\"1000\" step=\"0.01\" value=\"${set.distanceKm??''}\" oninput=\"formV391SetValue(${index},'distanceKm',this.value)\"></label>`);
+   if(type==='other')fields.push(`<label>Reps (optional)<input type=\"number\" min=\"0\" max=\"1000\" value=\"${set.reps||''}\" oninput=\"formV391SetValue(${index},'reps',this.value)\"></label>`);
+   fields.push(`<label>Effort (1–10)<input type=\"number\" min=\"1\" max=\"10\" step=\"1\" value=\"${set.effortRating??''}\" oninput=\"formV391SetValue(${index},'effortRating',this.value)\"></label>`);
+   fields.push(`<label style=\"display:flex;align-items:center;gap:8px;margin-top:22px\"><input type=\"checkbox\" style=\"width:22px;min-height:22px\" ${isDone?'checked':''} onchange=\"formDraftDone(${index},this.checked)\"> Done</label>`);
+   row.innerHTML=`<b>${type==='cardio'?'Interval':type==='mobility'?'Round':'Activity'} ${n+1}</b><div style=\"display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px\">${fields.join('')}</div>`;panel.append(row);
   });
-  const anchor=card.querySelector('.actions');
-  if(anchor)anchor.after(panel);else heading.after(panel);
+  const anchor=card.querySelector('.actions');if(anchor)anchor.after(panel);else heading.after(panel);
  }
 }
 window.formV391SetValue=function(index,field,value){
  const set=sessionDraft?.sets?.[index];
- if(!set||!['durationMinutes','distanceKm','effortRating'].includes(field))return;
+ if(!set||!['durationMinutes','distanceKm','effortRating','reps'].includes(field))return;
  if(value==='')set[field]=null;
- else{const n=Number(value),max=field==='effortRating'?10:1000;if(!Number.isFinite(n)||n<0||n>max)return;set[field]=n}
+ else{const n=Number(value),max=field==='effortRating'?10:field==='durationMinutes'?480:field==='reps'?1000:1000;if(!Number.isFinite(n)||n<0||n>max)return;set[field]=n}
  persistDraft();
 };
 
@@ -131,7 +137,7 @@ if(typeof oldStart==='function')window.startSession=function(){
   const routine=(db.routines||[]).find(r=>r.id===sessionDraft.routineId);let changed=false;
   for(const set of sessionDraft.sets){
    const saved=meta()[norm(set.exercise)]?.type,routineType=routine?.exercises?.find(x=>norm(x.name)===norm(set.exercise))?.activityType;
-   const type=saved||routineType||(cardioWords.test(set.exercise)?'cardio':'strength');
+   const type=inferType(set.exercise,MOVEMENT_TYPES.includes(saved)?saved:routineType);
    if(set.activityType!==type){set.activityType=type;changed=true}
   }
   if(changed){persistDraft();if(typeof window.editSession==='function')window.editSession()}
@@ -151,7 +157,7 @@ const oldToggle=window.formToggleCard;
 if(typeof oldToggle==='function')window.formToggleCard=function(){const result=oldToggle.apply(this,arguments);decorateStrengthCards();return result};
 
 // AI activities already save seconds and metres; expose both for cardio movements.
-function isCardioActivity(a){return !!a&&(a.cardio===true||cardioWords.test([a.name,a.block,a.method,a.cues].join(' ')))}
+function isCardioActivity(a){if(!a)return false;const explicit=a.movementType||a.activityType||a.type;if(MOVEMENT_TYPES.includes(explicit))return explicit==='cardio';return cardioWords.test([a.name,a.block,a.method,a.cues].join(' '))&&!strengthRow.test(String(a.name||''))}
 function decorateAiCards(){
  const root=document.getElementById('modalContent');if(!root)return;
  const state=read(ACTIVITY,null);if(!state?.activities)return;
@@ -196,14 +202,14 @@ const oldViewSession=window.viewSession;
 if(typeof oldViewSession==='function')window.viewSession=function(id){
  const session=(db.sessions||[]).find(x=>x.id===id);if(!session)return oldViewSession.apply(this,arguments);
  const sets=session.sets||[],activities=session.activityDetails||[];
- const cardioSets=sets.filter(setIsCardio);
- const cardioActivities=activities.filter(x=>x.cardio===true||x.distanceMeters!=null||x.seconds!=null||cardioWords.test([x.name,x.method,x.block].join(' ')));
- if(!cardioSets.length&&!cardioActivities.length)return oldViewSession.apply(this,arguments);
+ const movementSets=sets.filter(x=>setType(x)!=='strength');
+ const cardioActivities=activities.filter(x=>(x.movementType&&x.movementType!=='strength')||x.cardio===true||x.distanceMeters!=null||x.seconds!=null||(cardioWords.test([x.name,x.method,x.block].join(' '))&&!strengthRow.test(String(x.name||''))));
+ if(!movementSets.length&&!cardioActivities.length)return oldViewSession.apply(this,arguments);
  const rows=[];
  for(const x of sets){
-  if(setIsCardio(x)){
+  if(setType(x)!=='strength'){
    const values=[];if(x.durationMinutes!=null)values.push(Number(x.durationMinutes)+' min');if(x.distanceKm!=null)values.push(Number(x.distanceKm)+' km');if(x.effortRating!=null)values.push('Effort '+x.effortRating+'/10');
-   rows.push(`<div class="item"><b>${safe(x.exercise)}</b> · Interval ${safe(x.set)}${values.length?' · '+safe(values.join(' · ')):' · No cardio values entered'}</div>`);
+   rows.push(`<div class="item"><b>${safe(x.exercise)}</b> · ${safe(setType(x)==='cardio'?'Interval':setType(x)==='mobility'?'Round':'Activity')} ${safe(x.set)}${values.length?' · '+safe(values.join(' · ')):' · No activity values entered'}</div>`);
   }else rows.push(`<div class="item">${safe(x.exercise)} · Set ${safe(x.set)}: ${safe(x.reps)} reps × ${safe(x.weight)} kg</div>`);
  }
  for(const x of activities){
@@ -213,4 +219,5 @@ if(typeof oldViewSession==='function')window.viewSession=function(id){
  modal(`<h2>${safe(session.name)}</h2><p>${safe(session.date)}${session.durationMinutes?' · '+safe(session.durationMinutes)+' min':''}</p>${rows.join('')||'<p class="empty">No logged movements.</p>'}<div class="actions"><button class="button secondary" onclick="deleteSession('${safe(id)}')">Delete workout</button></div>`);
 };
 })();
+
 
