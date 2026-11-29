@@ -14,30 +14,47 @@ function lastSession(name){
   .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')))[0]||null;
 }
 function roundLoad(n){return Math.max(0,Math.round(n*2)/2)}
-function proposal(name,target,plannedSets){
+function chosenFocus(routine){
+ const valid=['progression','tempo','hypertrophy','amrap','deload'];
+ if(valid.includes(routine?.trainingFocus))return routine.trainingFocus;
+ try{const p=JSON.parse(localStorage.getItem('form-v21-preferences')||'{}');if(valid.includes(p.block))return p.block}catch{}
+ return 'progression';
+}
+function proposal(name,target,plannedSets,focus){
  const session=lastSession(name);
  if(!session)return null;
  const previous=(session.sets||[]).filter(x=>norm(x.exercise)===norm(name)&&x.activityType!=='cardio').sort((a,b)=>Number(a.set)-Number(b.set));
  if(!previous.length)return null;
  const reps=previous.map(x=>Math.max(0,Number(x.reps)||0));
  const rir=previous.map(x=>x.rir).filter(x=>x!==null&&x!==undefined&&Number.isFinite(Number(x))).map(Number);
- const targetReps=Math.max(1,Number(target)||10),allMet=reps.every(x=>x>=targetReps),manyMissed=reps.filter(x=>x<targetReps).length>=Math.ceil(reps.length/2);
+ const targetReps=Math.max(1,Number(target)||10),resetReps=Math.min(targetReps,10),allMet=reps.every(x=>x>=targetReps),manyMissed=reps.filter(x=>x<targetReps).length>=Math.ceil(reps.length/2);
  const lowReserve=rir.length>0&&rir.filter(x=>x<=1).length>=Math.ceil(rir.length/2);
- const highReserve=rir.length>0&&rir.every(x=>x>=2);
+ const highReserve=rir.length>0&&rir.every(x=>x>=2),progressive=focus==='progression';
+ const progressThreshold=Math.max(12,targetReps+1),topRangeReached=reps.length>0&&reps.every(x=>x>=progressThreshold),hasLoad=previous.some(x=>Number(x.weight)>0);
  let reason='',nextReps=[],nextWeights=[];
  for(let i=0;i<plannedSets.length;i++){
   const old=previous.find(x=>Number(x.set)===Number(plannedSets[i].set))||previous[Math.min(i,previous.length-1)];
   const oldReps=Math.max(0,Number(old?.reps)||targetReps),oldWeight=Math.max(0,Number(old?.weight)||0);
   let r=oldReps,w=oldWeight;
-  if((manyMissed||lowReserve)&&oldWeight>0){w=roundLoad(oldWeight*.95);r=targetReps}
-  else if(allMet&&highReserve&&reps.every(x=>x>=targetReps+2)&&oldWeight>0){w=roundLoad(oldWeight*1.025);r=targetReps}
-  else if(allMet&&(!rir.length||highReserve)){r=Math.min(targetReps+2,Math.max(targetReps,oldReps)+1)}
+  if(progressive&&topRangeReached&&oldWeight>0){w=roundLoad(Math.max(oldWeight+0.5,oldWeight*1.025));r=resetReps}
+  else if(progressive&&manyMissed&&oldWeight>0){w=roundLoad(oldWeight*.95);r=targetReps}
+  else if(progressive&&lowReserve){r=oldReps}
+  else if(progressive&&allMet){r=Math.min(12,Math.max(targetReps,oldReps)+1)}
+  else if(!progressive&&(manyMissed||lowReserve)&&oldWeight>0){w=roundLoad(oldWeight*.95);r=targetReps}
+  else if(!progressive&&allMet&&highReserve&&reps.every(x=>x>=targetReps+2)&&oldWeight>0){w=roundLoad(oldWeight*1.025);r=targetReps}
+  else if(!progressive&&allMet&&(!rir.length||highReserve)){r=Math.min(targetReps+2,Math.max(targetReps,oldReps)+1)}
   else if(oldReps<targetReps){r=targetReps}
   nextReps.push(r);nextWeights.push(w);
  }
- if(manyMissed||lowReserve)reason=previous.some(x=>Number(x.weight)>0)?'Last time was below target or very close to failure. Try about 5% less load and aim for the target reps.':'Last time was below target or very close to failure. Repeat the target reps and adjust as needed.';
- else if(allMet&&highReserve&&reps.every(x=>x>=targetReps+2)&&previous.some(x=>Number(x.weight)>0))reason='You exceeded the target by at least two reps with reserve left. Try a small load increase and return to target reps.';
- else if(allMet&&(!rir.length||highReserve))reason='You reached the target. Try one extra rep per set at the same load, up to two reps above target.';
+ if(progressive&&topRangeReached&&hasLoad)reason=`You completed ${progressThreshold}+ reps on every set. Increase the load slightly, reset to ${resetReps} reps, then build back toward ${progressThreshold}. Low RIR does not override this rep milestone.`;
+ else if(progressive&&topRangeReached)reason=`You completed ${progressThreshold}+ reps on every set. Add resistance if available; otherwise build reps or choose a harder variation.`;
+ else if(progressive&&manyMissed)reason=hasLoad?'Several sets were below the programmed target. Try about 5% less load and work back toward the target.':'Several sets were below the programmed target. Repeat the target reps and adjust as needed.';
+ else if(progressive&&lowReserve)reason=`Some sets were close to failure, but not every set reached ${progressThreshold} reps. Keep the load steady and build reps when you can; low RIR alone will not reduce the weight.`;
+ else if(progressive&&allMet)reason='You reached the programmed target. Keep the load and build reps toward 12 before increasing it.';
+ else if(progressive&&reps.some(x=>x<targetReps))reason='Some sets were below target. Keep the load steady and aim to reach the programmed reps before progressing.';
+ else if(!progressive&&(manyMissed||lowReserve))reason=hasLoad?'Last time was below target or very close to failure. Try about 5% less load and aim for the target reps.':'Last time was below target or very close to failure. Repeat the target reps and adjust as needed.';
+ else if(!progressive&&allMet&&highReserve&&reps.every(x=>x>=targetReps+2)&&hasLoad)reason='You exceeded the target by at least two reps with reserve left. Try a small load increase and return to target reps.';
+ else if(!progressive&&allMet&&(!rir.length||highReserve))reason='You reached the target. Try one extra rep per set at the same load, up to two reps above target.';
  else if(reps.some(x=>x<targetReps))reason='Some sets were below target. Repeat the load and aim to reach the target reps.';
  else reason='Repeat your last performance and adjust if needed.';
  return {name,target:targetReps,previous,reason,nextReps,nextWeights};
@@ -100,7 +117,7 @@ if(typeof priorStart==='function')window.startSession=function(id){
   const exercise=routine?.exercises?.find(e=>norm(e.name)===norm(g.name));
   const explicitType=exercise?.activityType||g.sets.find(s=>s.activityType)?.activityType;
   if(explicitType==='cardio'||(!explicitType&&cardioWords.test(g.name)))continue;
-  const p=proposal(g.name,exercise?.reps,g.sets);if(p)candidates.push({...p,sets:g.sets});
+  const p=proposal(g.name,exercise?.reps,g.sets,chosenFocus(routine));if(p)candidates.push({...p,sets:g.sets});
  }
  if(!candidates.length){if(typeof window.editSession==='function')window.editSession();return result}
  restoreBaseline(candidates);window.formV402Pending=candidates;saveDraft();
