@@ -157,8 +157,10 @@
       const heading = document.createElement('h3');
       heading.textContent = 'Sign Out';
       const description = logout.querySelector('p');
+      const accountLink = logout.querySelector('a[href="/account"]');
       const form = logout.querySelector('form');
       if (description) section.append(description);
+      if (accountLink) section.append(accountLink);
       if (form) section.append(form);
       card.append(section);
       logout.remove();
