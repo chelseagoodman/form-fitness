@@ -2,7 +2,7 @@
 import { authenticationVerify } from '../../_lib/passkey-core.js';
 
 const encoder = new TextEncoder();
-const EXPIRY_SECONDS = 30 * 24 * 60 * 60;
+const EXPIRY_SECONDS = 7 * 24 * 60 * 60;
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 const hash = async value => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value))));
 const error = (message, status) => Response.json({ error: message }, { status, headers: { 'Cache-Control': 'no-store' } });
