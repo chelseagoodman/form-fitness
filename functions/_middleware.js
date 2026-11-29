@@ -54,7 +54,10 @@ async function onRequest({request,env,next}){
  if(path==='/form-setup'&&request.method==='POST'){
   if(!sameOrigin(request))return json({error:'Origin rejected'},403);if(!await takeRateLimit(env,request,'setup',5))return html(setupPage('Too many attempts. Try again later.'),429);
   const f=await parseForm(request),setup=f?.get('setup'),email=cleanEmail(f?.get('email')),password=f?.get('password');
-  if(!env.FORM_OWNER_SETUP_SECRET||typeof setup!=='string'||!safeEq(await sha(setup),await sha(env.FORM_OWNER_SETUP_SECRET)))return html(setupPage('Setup secret was not accepted.'),403);
+  const configuredSetupSecret=typeof env.FORM_OWNER_SETUP_SECRET==='string'?env.FORM_OWNER_SETUP_SECRET.trim():'';
+  const suppliedSetupSecret=typeof setup==='string'?setup.trim():'';
+  if(!configuredSetupSecret)return html(setupPage('FORM_OWNER_SETUP_SECRET is not available to this Production deployment. Check the Production secret name and redeploy.'),503);
+  if(!suppliedSetupSecret||!safeEq(await sha(suppliedSetupSecret),await sha(configuredSetupSecret)))return html(setupPage('The entered value does not match the saved Production secret. Copy the same value into Cloudflare and this form, without quotes.'),403);
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||typeof password!=='string'||password.length<12||password.length>256)return html(setupPage('Enter a valid email and a password of at least 12 characters.'),400);
   try{const now=Date.now(),uid=random(16),insert=await env.FORM_APP_DB.prepare("INSERT INTO form_accounts(user_id,email,password_hash,role,status,email_verified_at,created_at,updated_at) SELECT ?,?,?,'owner','active',NULL,?,? WHERE NOT EXISTS (SELECT 1 FROM form_accounts WHERE role='owner') RETURNING user_id").bind(uid,email,await hashPassword(password),now,now).first();if(!insert)return new Response(null,{status:303,headers:{Location:'/form-login'}});const s=await newSession(env,{user_id:uid});return new Response(null,{status:303,headers:{Location:'/', 'Set-Cookie':cookieName+'='+s.token+cookieAttrs+'; Max-Age='+expiry,'Cache-Control':'no-store'}})}catch(e){console.error('FORM owner setup failed',e?.message);return html(setupPage('Owner account could not be created. Check the D1 schema and try again.'),500)}
  }
