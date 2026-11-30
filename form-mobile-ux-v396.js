@@ -65,7 +65,7 @@
       notice = document.createElement('div');
       notice.id = 'formUpdateNotice';
       notice.setAttribute('role', 'status');
-      notice.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:12px;right:12px;z-index:10000;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border:1px solid #10b981;border-radius:14px;background:#17211d;color:#edf6f1;box-shadow:0 6px 24px #0008;font:600 14px system-ui,sans-serif';
+      notice.style.cssText = 'position:fixed;bottom:calc(82px + env(safe-area-inset-bottom,0px));left:12px;right:12px;z-index:10000;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border:1px solid #10b981;border-radius:14px;background:#17211d;color:#edf6f1;box-shadow:0 6px 24px #0008;font:600 14px system-ui,sans-serif';
       const message = document.createElement('span');
       message.id = 'formUpdateMessage';
       message.textContent = 'FORM update available.';
